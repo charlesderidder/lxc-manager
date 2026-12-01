@@ -11,13 +11,10 @@ set -uo pipefail
 # ==============================================================================
 
 readonly VERSION="4.0"
-readonly CHANNEL="BETA"
 
-readonly INSTALL_PATH="/usr/local/bin/charlesderidder"
-readonly UPDATE_PATH="/usr/local/bin/update"
+readonly INSTALL_PATH="/usr/local/bin/lxc-manager"
 
-readonly SCRIPT_URL_STABLE="https://charlesderidder.nl/proxmox/stable/lxc-manager.sh"
-readonly SCRIPT_URL_BETA="https://charlesderidder.nl/proxmox/beta/lxc-manager.sh"
+readonly SCRIPT_URL="https://raw.githubusercontent.com/charlesderidder/lxc-manager/master/lxc-manager.sh"
 
 readonly LOG_FILE="/var/log/lxc-manager.log"
 readonly PROXMOXLIB="/usr/share/javascript/proxmox-widget-toolkit/proxmoxlib.js"
@@ -143,8 +140,7 @@ EOF
 
     printf "║   %-75s║\n" "Proxmox LXC Manager"
     printf "║   %-75s║\n" "Beheer, onderhoud en installaties voor Proxmox"
-    printf "║   Versie: %-8s  Kanaal: %-10s %-38s║\n" \
-        "$VERSION" "$CHANNEL" ""
+    printf "║   %-75s║\n" "Versie: $VERSION"
 
     cat <<'EOF'
 ╚══════════════════════════════════════════════════════════════════════════════╝
@@ -1461,22 +1457,23 @@ PY
 
 self_update() {
 
-    local channel="$1"
-    local url="$2"
-    local temp_file
+    local temp_file first_line
 
-    title "Script bijwerken naar $channel"
+    title "Script bijwerken"
 
     if ! command_exists curl; then
         error_msg "curl is niet geïnstalleerd."
         return 1
     fi
 
-    temp_file=$(mktemp)
+    if ! temp_file=$(mktemp); then
+        error_msg "Tijdelijk bestand kon niet worden aangemaakt."
+        return 1
+    fi
 
     info "Nieuwe versie ophalen..."
 
-    if ! curl -fsSL "$url" |
+    if ! curl -fsSL "$SCRIPT_URL" |
         sed 's/\r$//' > "$temp_file"; then
 
         rm -f "$temp_file"
@@ -1491,26 +1488,27 @@ self_update() {
         return 1
     fi
 
-    chmod +x "$temp_file"
+    IFS= read -r first_line < "$temp_file"
+    if [[ "$first_line" != '#!'*bash* ]] || ! bash -n "$temp_file"; then
+        rm -f "$temp_file"
+        error_msg "Gedownload bestand is geen geldig Bash-script."
+        return 1
+    fi
 
-    cp "$temp_file" "$UPDATE_PATH"
-    cp "$temp_file" "$INSTALL_PATH"
+    if ! chmod +x "$temp_file" ||
+       ! cp "$temp_file" "$INSTALL_PATH"; then
+        rm -f "$temp_file"
+        error_msg "Script kon niet worden geïnstalleerd."
+        return 1
+    fi
 
     rm -f "$temp_file"
 
-    log "SELF UPDATE → $channel"
+    log "SELF UPDATE FROM GITHUB"
 
-    ok "Update naar $channel voltooid."
+    ok "Script bijgewerkt."
 
-    exec "$INSTALL_PATH" "$@"
-}
-
-update_to_stable() {
-    self_update "STABLE" "$SCRIPT_URL_STABLE"
-}
-
-update_to_beta() {
-    self_update "BETA" "$SCRIPT_URL_BETA"
+    exec "$INSTALL_PATH"
 }
 
 # ==============================================================================
@@ -2811,8 +2809,7 @@ main_menu() {
         echo " 7) Automatisering"
         echo
         echo " ── Script ────────────────────────────────────────────────"
-        echo " S) Update naar STABLE"
-        echo " B) Update naar BETA"
+        echo " U) Script bijwerken"
         echo
         echo " Q) Afsluiten"
         echo
@@ -2849,12 +2846,9 @@ main_menu() {
                 menu_automation
                 ;;
 
-            [Ss])
-                update_to_stable
-                ;;
-
-            [Bb])
-                update_to_beta
+            [Uu])
+                self_update
+                pause
                 ;;
 
             [Qq]|0)
