@@ -50,9 +50,4 @@ if ! "${install_command[@]}"; then
 fi
 
 printf '[ OK ] Geïnstalleerd als %s\n' "$INSTALL_PATH"
-
-if (( EUID == 0)); then
-    exec "$INSTALL_PATH"
-else
-    exec sudo -E "$INSTALL_PATH"
-fi
+printf '[INFO] Start het menu met: %s\n' "$INSTALL_PATH"

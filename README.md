@@ -21,7 +21,7 @@ Het installatie­script:
 1. Downloadt de nieuwste versie van `lxc-manager.sh`.
 2. Controleert of het bestand een geldig Bash-script is.
 3. Installeert het als `/usr/local/bin/lxc-manager`.
-4. Start het script direct na de installatie.
+4. Start het script niet automatisch, zodat het installatie­commando veilig wordt afgesloten.
 
 Het script kan ook worden uitgevoerd vanaf een lokale kopie:
 

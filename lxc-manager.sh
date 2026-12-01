@@ -2814,7 +2814,11 @@ main_menu() {
         echo " Q) Afsluiten"
         echo
 
-        read -r -p "Keuze: " choice
+        if ! IFS= read -r -p "Keuze: " choice; then
+            clear
+            echo "Geen interactieve invoer beschikbaar. Start het menu met: lxc-manager"
+            exit 1
+        fi
 
         case "$choice" in
 
@@ -2881,5 +2885,11 @@ fi
 mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
 
 touch "$LOG_FILE" 2>/dev/null || true
+
+if [[ ! -t 0 ]]; then
+    echo "Ongeldige uitvoering: LXC Manager vereist een interactieve terminal."
+    echo "Start het menu met: lxc-manager"
+    exit 1
+fi
 
 main_menu
