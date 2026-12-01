@@ -4,8 +4,15 @@ set -Eeuo pipefail
 
 readonly SCRIPT_URL="https://raw.githubusercontent.com/charlesderidder/lxc-manager/master/lxc-manager.sh"
 readonly INSTALL_PATH="/usr/local/bin/lxc-manager"
+readonly UPDATE_PATH="/usr/local/bin/update"
 
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+
+if [[ -e "$UPDATE_PATH" || -L "$UPDATE_PATH" ]] &&
+   { [[ ! -L "$UPDATE_PATH" ]] || [[ "$(readlink "$UPDATE_PATH")" != "$INSTALL_PATH" ]]; }; then
+    printf '[FOUT] %s bestaat al en verwijst niet naar %s; niets overschreven.\n' "$UPDATE_PATH" "$INSTALL_PATH" >&2
+    exit 1
+fi
 
 if ! command -v curl >/dev/null 2>&1; then
     if (( EUID == 0)); then
@@ -39,15 +46,25 @@ if [[ "$first_line" != '#!'*bash* ]] || ! bash -n "$temp_file"; then
 fi
 
 if (( EUID == 0)); then
-    install_command=(install -m 0755 "$temp_file" "$INSTALL_PATH")
+    privileged=()
 else
-    install_command=(sudo install -m 0755 "$temp_file" "$INSTALL_PATH")
+    privileged=(sudo)
 fi
 
-if ! "${install_command[@]}"; then
+if ! "${privileged[@]}" install -m 0755 "$temp_file" "$INSTALL_PATH"; then
     printf '[FOUT] Het script kon niet naar %s worden geïnstalleerd.\n' "$INSTALL_PATH" >&2
     exit 1
 fi
 
+if [[ -L "$UPDATE_PATH" ]]; then
+    if [[ "$(readlink "$UPDATE_PATH")" != "$INSTALL_PATH" ]]; then
+        printf '[FOUT] %s verwijst niet naar %s; niets overschreven.\n' "$UPDATE_PATH" "$INSTALL_PATH" >&2
+        exit 1
+    fi
+elif ! "${privileged[@]}" ln -sT "$INSTALL_PATH" "$UPDATE_PATH"; then
+    printf '[FOUT] Snelkoppeling %s kon niet worden aangemaakt.\n' "$UPDATE_PATH" >&2
+    exit 1
+fi
+
 printf '[ OK ] Geïnstalleerd als %s\n' "$INSTALL_PATH"
-printf '[INFO] Start het menu met: %s\n' "$INSTALL_PATH"
+printf '[INFO] Start het menu met: update of lxc-manager\n'
