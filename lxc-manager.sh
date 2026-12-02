@@ -1332,6 +1332,214 @@ run_remote_installer() {
 }
 
 # ==============================================================================
+# APPLICATION SUPPORT
+# ==============================================================================
+
+show_cronmaster_credentials() {
+
+    local credentials="/root/cronmaster.creds"
+
+    title "CronMaster gegevens"
+
+    if [[ ! -f "$credentials" ]]; then
+        error_msg "CronMaster gegevensbestand niet gevonden: $credentials"
+        return 1
+    fi
+
+    if ! cat -- "$credentials"; then
+        error_msg "CronMaster gegevens konden niet worden gelezen."
+        return 1
+    fi
+}
+
+write_cronmaster_config() {
+
+    local line
+
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if [[ "$line" == AUTH_PASSWORD=* ]]; then
+            printf 'AUTH_PASSWORD="%s"\n' "$escaped" || return 1
+        else
+            printf '%s\n' "$line" || return 1
+        fi
+    done < "$config"
+}
+
+write_cronmaster_credentials() {
+
+    local line found=0
+
+    if [[ -f "$credentials" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            if [[ "$line" == Password:\ * ]]; then
+                if (( found == 0 )); then
+                    printf 'Password: %s\n' "$password" || return 1
+                    found=1
+                fi
+            else
+                printf '%s\n' "$line" || return 1
+            fi
+        done < "$credentials" || return 1
+    else
+        printf 'CronMaster Credentials\n======================\n' || return 1
+    fi
+
+    if (( found == 0 )); then
+        printf 'Password: %s\n' "$password" || return 1
+    fi
+}
+
+change_cronmaster_password() {
+
+    local LC_ALL=C
+    local config="/opt/cronmaster/.env"
+    local credentials="/root/cronmaster.creds"
+    local password confirmation escaped line count=0
+    local config_tmp credentials_tmp backup_tmp
+
+    title "CronMaster wachtwoord aanpassen"
+
+    if [[ ! -f "$config" || -L "$config" || -L "$credentials" ]]; then
+        error_msg "CronMaster configuratie ontbreekt of gebruikt een symbolische link."
+        return 1
+    fi
+
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" == AUTH_PASSWORD=* ]] && ((count+=1))
+    done < "$config"
+
+    if (( count != 1 )); then
+        error_msg "CronMaster configuratie moet precies één AUTH_PASSWORD bevatten."
+        return 1
+    fi
+
+    if ! IFS= read -r -s -p "Nieuw wachtwoord: " password; then
+        echo
+        error_msg "Wachtwoord kon niet worden gelezen."
+        return 1
+    fi
+    echo
+    if ! IFS= read -r -s -p "Herhaal wachtwoord: " confirmation; then
+        echo
+        error_msg "Bevestiging kon niet worden gelezen."
+        return 1
+    fi
+    echo
+
+    if [[ -z "$password" || "$password" != "$confirmation" ||
+          "$password" == *[[:cntrl:]]* ]]; then
+        error_msg "Wachtwoorden komen niet overeen, zijn leeg of bevatten controletekens."
+        return 1
+    fi
+
+    config_tmp=$(mktemp "${config}.XXXXXX") || {
+        error_msg "Tijdelijke CronMaster configuratie kon niet worden aangemaakt."
+        return 1
+    }
+    credentials_tmp=$(mktemp "${credentials}.XXXXXX") || {
+        rm -f -- "$config_tmp"
+        error_msg "Tijdelijk gegevensbestand kon niet worden aangemaakt."
+        return 1
+    }
+    backup_tmp=$(mktemp "${config}.XXXXXX") || {
+        rm -f -- "$config_tmp" "$credentials_tmp"
+        error_msg "Tijdelijke configuratiebackup kon niet worden aangemaakt."
+        return 1
+    }
+
+    escaped=${password//\\/\\\\}
+    escaped=${escaped//\"/\\\"}
+
+    if ! write_cronmaster_config > "$config_tmp" ||
+       ! write_cronmaster_credentials > "$credentials_tmp" ||
+       ! cp -p -- "$config" "$backup_tmp" ||
+       ! chmod 600 "$config_tmp" "$credentials_tmp" "$backup_tmp"; then
+        rm -f -- "$config_tmp" "$credentials_tmp" "$backup_tmp"
+        error_msg "CronMaster gegevens konden niet worden voorbereid."
+        return 1
+    fi
+
+    if ! mv -f -- "$config_tmp" "$config"; then
+        rm -f -- "$config_tmp" "$credentials_tmp" "$backup_tmp"
+        error_msg "CronMaster configuratie kon niet worden opgeslagen."
+        return 1
+    fi
+    if ! mv -f -- "$credentials_tmp" "$credentials"; then
+        rm -f -- "$credentials_tmp"
+        if ! mv -f -- "$backup_tmp" "$config"; then
+            error_msg "Gegevensbestand kon niet worden opgeslagen; herstel de configuratie uit $backup_tmp."
+            return 1
+        fi
+        error_msg "Gegevensbestand kon niet worden opgeslagen; configuratie is hersteld."
+        return 1
+    fi
+    rm -f -- "$backup_tmp"
+
+    if ! systemctl restart cronmaster.service; then
+        error_msg "Wachtwoord opgeslagen, maar CronMaster kon niet worden herstart."
+        return 1
+    fi
+
+    ok "CronMaster wachtwoord opgeslagen en dienst herstart."
+}
+
+menu_cronmaster_support() {
+
+    local choice
+
+    while true; do
+        header
+        echo "CRONMASTER ONDERSTEUNING"
+        echo
+        echo " 1) Gegevens bekijken"
+        echo " 2) Wachtwoord aanpassen en opslaan"
+        echo " 0) Terug"
+        echo
+
+        if ! read -r -p "Keuze: " choice; then
+            return
+        fi
+
+        case "$choice" in
+            1)
+                show_cronmaster_credentials
+                pause
+                ;;
+            2)
+                change_cronmaster_password
+                pause
+                ;;
+            0) return ;;
+            *) warn "Ongeldige keuze." ;;
+        esac
+    done
+}
+
+menu_application_support() {
+
+    local choice
+
+    while true; do
+        header
+        echo "APPLICATIES ONDERSTEUNING"
+        echo
+        echo " 1) CronMaster"
+        echo " 0) Terug"
+        echo
+
+        if ! read -r -p "Keuze: " choice; then
+            return
+        fi
+
+        case "$choice" in
+            1) menu_cronmaster_support ;;
+            0) return ;;
+            *) warn "Ongeldige keuze." ;;
+        esac
+    done
+}
+
+# ==============================================================================
 # APPLICATION MENU
 # ==============================================================================
 
@@ -1380,6 +1588,7 @@ menu_apps() {
         echo " 28) ProxMenux Monitor"
         echo " 29) PegaProx"
         echo " 30) CronMaster"
+        echo " 31) Cockpit"
         echo
         echo "  0) Terug"
         echo
@@ -1537,6 +1746,11 @@ menu_apps() {
 			30)
                 run_remote_installer "CronMaster" \
                     "https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/tools/addon/cronmaster.sh"
+                ;;
+
+            31)
+                run_remote_installer "Cockpit" \
+                    "https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/ct/cockpit.sh"
                 ;;
 
             0)
@@ -2540,6 +2754,7 @@ main_menu() {
         echo
         echo " ── Installatie ───────────────────────────────────────────"
         echo " 4) Applicaties installeren"
+        echo " 7) Applicaties ondersteuning"
         echo
         echo " ── Systeem ──────────────────────────────────────────────"
         echo " 5) Opschonen"
@@ -2573,6 +2788,10 @@ main_menu() {
 
             4)
                 menu_apps
+                ;;
+
+            7)
+                menu_application_support
                 ;;
 
             5)

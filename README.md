@@ -46,6 +46,10 @@ Ook `lxc-manager` start hetzelfde menu.
 
 CronMaster kan worden geïnstalleerd via **Applicaties installeren**. Het script
 beheert zelf geen cronjobs meer; bestaande crontab-vermeldingen blijven staan.
+Via **Applicaties ondersteuning > CronMaster** zijn de opgeslagen gegevens te
+bekijken en kan het wachtwoord worden gewijzigd. Het nieuwe wachtwoord wordt in
+de CronMaster-configuratie en `/root/cronmaster.creds` opgeslagen; daarna wordt
+de CronMaster-dienst herstart.
 
 ## Bijwerken
 
