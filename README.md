@@ -44,6 +44,9 @@ update
 
 Ook `lxc-manager` start hetzelfde menu.
 
+CronMaster kan worden geïnstalleerd via **Applicaties installeren**. Het script
+beheert zelf geen cronjobs meer; bestaande crontab-vermeldingen blijven staan.
+
 ## Bijwerken
 
 Open het hoofdmenu en kies **U) Script bijwerken**. Het script downloadt dan de nieuwste versie en installeert deze op `/usr/local/bin/lxc-manager`.

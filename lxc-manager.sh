@@ -18,7 +18,6 @@ readonly SCRIPT_URL="https://raw.githubusercontent.com/charlesderidder/lxc-manag
 
 readonly LOG_FILE="/var/log/lxc-manager.log"
 readonly PROXMOXLIB="/usr/share/javascript/proxmox-widget-toolkit/proxmoxlib.js"
-readonly CRON_TAG="# proxmox-autoupdate-charlesderidder"
 
 readonly PCT_BIN="/usr/sbin/pct"
 
@@ -1155,209 +1154,6 @@ EOF
 }
 
 # ==============================================================================
-# CRON
-# ==============================================================================
-
-remove_autoupdate_cron() {
-
-    if crontab -l 2>/dev/null | grep -Fq "$CRON_TAG"; then
-
-        crontab -l 2>/dev/null |
-            grep -Fv "$CRON_TAG" |
-            crontab -
-
-        log "CRONJOB REMOVED"
-
-        ok "Autoupdate cronjob verwijderd."
-
-    else
-
-        warn "Geen autoupdate cronjob gevonden."
-    fi
-}
-
-setup_autoupdate_cron() {
-
-    local current cron_expr freq_label script_self cron_cmd
-    local hour minute weekday monthday answer
-
-    title "Automatische updates instellen"
-
-    current=$(crontab -l 2>/dev/null | grep -F "$CRON_TAG" || true)
-
-    if [[ -n "$current" ]]; then
-
-        ok "Huidige cronjob:"
-        echo "$current"
-        echo
-
-    else
-
-        info "Geen actieve autoupdate cronjob."
-        echo
-    fi
-
-    echo " 1) Dagelijks"
-    echo " 2) Wekelijks"
-    echo " 3) Maandelijks"
-    echo " 4) Aangepaste cron-expressie"
-    echo " 5) Huidige cronjob verwijderen"
-    echo " 0) Terug"
-    echo
-
-    read -r -p "Keuze: " freq
-
-    case "$freq" in
-
-        0)
-            return
-            ;;
-
-        5)
-            remove_autoupdate_cron
-            return
-            ;;
-
-        4)
-
-            read -r -p "Cron-expressie: " cron_expr
-
-            [[ -z "$cron_expr" ]] && {
-                warn "Geen expressie opgegeven."
-                return
-            }
-
-            freq_label="Aangepast: $cron_expr"
-            ;;
-
-        1|2|3)
-
-            read -r -p "Uur [0-23]: " hour
-            read -r -p "Minuut [0-59]: " minute
-
-            if ! [[ "$hour" =~ ^[0-9]+$ ]] ||
-               (( hour < 0 || hour > 23 )); then
-
-                warn "Ongeldig uur."
-                return
-            fi
-
-            if ! [[ "$minute" =~ ^[0-9]+$ ]] ||
-               (( minute < 0 || minute > 59 )); then
-
-                warn "Ongeldige minuut."
-                return
-            fi
-
-            case "$freq" in
-
-                1)
-
-                    cron_expr="$minute $hour * * *"
-                    freq_label="Dagelijks om $(printf '%02d:%02d' "$hour" "$minute")"
-
-                    ;;
-
-                2)
-
-                    echo
-                    echo "0) Zondag"
-                    echo "1) Maandag"
-                    echo "2) Dinsdag"
-                    echo "3) Woensdag"
-                    echo "4) Donderdag"
-                    echo "5) Vrijdag"
-                    echo "6) Zaterdag"
-
-                    read -r -p "Dag: " weekday
-
-                    if ! [[ "$weekday" =~ ^[0-6]$ ]]; then
-                        warn "Ongeldige weekdag."
-                        return
-                    fi
-
-                    local days=(
-                        "Zondag"
-                        "Maandag"
-                        "Dinsdag"
-                        "Woensdag"
-                        "Donderdag"
-                        "Vrijdag"
-                        "Zaterdag"
-                    )
-
-                    cron_expr="$minute $hour * * $weekday"
-
-                    freq_label="Wekelijks op ${days[$weekday]} om $(printf '%02d:%02d' "$hour" "$minute")"
-
-                    ;;
-
-                3)
-
-                    read -r -p "Dag van maand [1-28]: " monthday
-
-                    if ! [[ "$monthday" =~ ^[0-9]+$ ]] ||
-                       (( monthday < 1 || monthday > 28 )); then
-
-                        warn "Ongeldige dag."
-                        return
-                    fi
-
-                    cron_expr="$minute $hour $monthday * *"
-
-                    freq_label="Maandelijks op dag $monthday om $(printf '%02d:%02d' "$hour" "$minute")"
-
-                    ;;
-            esac
-
-            ;;
-
-        *)
-
-            warn "Ongeldige keuze."
-            return
-            ;;
-    esac
-
-    script_self=$(realpath "$0")
-
-    cron_cmd="$cron_expr $script_self --auto-update $CRON_TAG"
-
-    echo
-    section "Geplande instelling"
-
-    echo "Cron     : $cron_expr"
-    echo "Omschrijving: $freq_label"
-    echo "Script   : $script_self"
-    echo
-
-    read -r -p "Cronjob installeren? [Y/n]: " answer
-
-    [[ "$answer" =~ ^[Nn]$ ]] && {
-        info "Geannuleerd."
-        return
-    }
-
-    crontab -l 2>/dev/null |
-        grep -Fv "$CRON_TAG" |
-        crontab - 2>/dev/null || true
-
-    (
-        crontab -l 2>/dev/null
-        printf '%s\n' "$cron_cmd"
-    ) | crontab -
-
-    log "CRONJOB SET: $freq_label ($cron_expr)"
-
-    ok "Cronjob geïnstalleerd."
-
-    echo
-    crontab -l 2>/dev/null |
-        grep -v '^#' |
-        grep -v '^$' || true
-}
-
-# ==============================================================================
 # AUTO UPDATE
 # ==============================================================================
 
@@ -1583,6 +1379,7 @@ menu_apps() {
         echo " 27) Proxmox Post PVE Install"
         echo " 28) ProxMenux Monitor"
         echo " 29) PegaProx"
+        echo " 30) CronMaster"
         echo
         echo "  0) Terug"
         echo
@@ -1736,6 +1533,10 @@ menu_apps() {
             29)
                 run_remote_installer "PegaProx" \
                     "https://raw.githubusercontent.com/PegaProx/project-pegaprox/refs/heads/main/deploy.sh"
+                ;;
+			30)
+                run_remote_installer "CronMaster" \
+                    "https://raw.githubusercontent.com/community-scripts/ProxmoxVE/main/tools/addon/cronmaster.sh"
                 ;;
 
             0)
@@ -2535,12 +2336,8 @@ menu_maintenance() {
         echo " 10) Subscription melding verwijderen"
         echo " 11) Subscription melding herstellen"
         echo
-        echo " ── Automatisering ───────────────────────────────────────"
-        echo " 12) Automatische updates instellen"
-        echo " 13) Automatische updates uitschakelen"
-        echo
         echo " ── Backup & Diagnose ────────────────────────────────────"
-        echo " 14) Backup overzicht & diagnose"
+        echo " 12) Backup overzicht & diagnose"
         echo
         echo "  0) Terug"
         echo
@@ -2617,16 +2414,6 @@ menu_maintenance() {
                 ;;
 
             12)
-                setup_autoupdate_cron
-                pause
-                ;;
-
-            13)
-                remove_autoupdate_cron
-                pause
-                ;;
-
-            14)
                 menu_backups
                 ;;
 
@@ -2735,55 +2522,6 @@ menu_host_containers() {
 }
 
 # ==============================================================================
-# AUTOMATION MENU
-# ==============================================================================
-
-menu_automation() {
-
-    while true; do
-
-        header
-
-        echo "AUTOMATISERING"
-        echo
-        echo " 1) Automatische updates instellen"
-        echo " 2) Automatische updates uitschakelen"
-        echo " 3) Automatische update logs"
-        echo
-        echo " 0) Terug"
-        echo
-
-        read -r -p "Keuze: " choice
-
-        case "$choice" in
-
-            1)
-                setup_autoupdate_cron
-                pause
-                ;;
-
-            2)
-                remove_autoupdate_cron
-                pause
-                ;;
-
-            3)
-                show_autoupdate_logs
-                pause
-                ;;
-
-            0)
-                return
-                ;;
-
-            *)
-                warn "Ongeldige keuze."
-                ;;
-        esac
-    done
-}
-
-# ==============================================================================
 # MAIN MENU
 # ==============================================================================
 
@@ -2806,7 +2544,6 @@ main_menu() {
         echo " ── Systeem ──────────────────────────────────────────────"
         echo " 5) Opschonen"
         echo " 6) Logging & Diagnose"
-        echo " 7) Automatisering"
         echo
         echo " ── Script ────────────────────────────────────────────────"
         echo " U) Script bijwerken"
@@ -2844,10 +2581,6 @@ main_menu() {
 
             6)
                 menu_logging
-                ;;
-
-            7)
-                menu_automation
                 ;;
 
             [Uu])
