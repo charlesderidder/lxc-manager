@@ -8,9 +8,16 @@ readonly UPDATE_PATH="/usr/local/bin/update"
 
 export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
+update_link_is_managed() {
+    [[ -f "$UPDATE_PATH" ]] &&
+        grep -Fxq '# Charles de Ridder - Proxmox LXC Manager' "$UPDATE_PATH" &&
+        grep -Eq '^readonly INSTALL_PATH="/usr/local/bin/(charlesderidder|lxc-manager)"$' "$UPDATE_PATH"
+}
+
 if [[ -e "$UPDATE_PATH" || -L "$UPDATE_PATH" ]] &&
-   { [[ ! -L "$UPDATE_PATH" ]] || [[ "$(readlink "$UPDATE_PATH")" != "$INSTALL_PATH" ]]; }; then
-    printf '[FOUT] %s bestaat al en verwijst niet naar %s; niets overschreven.\n' "$UPDATE_PATH" "$INSTALL_PATH" >&2
+   { [[ ! -L "$UPDATE_PATH" ]] || [[ "$(readlink "$UPDATE_PATH")" != "$INSTALL_PATH" ]]; } &&
+   ! update_link_is_managed; then
+    printf '[FOUT] %s bestaat al en is geen herkenbare LXC Manager-installatie; niets overschreven.\n' "$UPDATE_PATH" >&2
     exit 1
 fi
 
@@ -58,7 +65,14 @@ fi
 
 if [[ -L "$UPDATE_PATH" ]]; then
     if [[ "$(readlink "$UPDATE_PATH")" != "$INSTALL_PATH" ]]; then
-        printf '[FOUT] %s verwijst niet naar %s; niets overschreven.\n' "$UPDATE_PATH" "$INSTALL_PATH" >&2
+        if ! update_link_is_managed || ! "${privileged[@]}" ln -sfnT "$INSTALL_PATH" "$UPDATE_PATH"; then
+            printf '[FOUT] Snelkoppeling %s kon niet veilig worden bijgewerkt.\n' "$UPDATE_PATH" >&2
+            exit 1
+        fi
+    fi
+elif [[ -e "$UPDATE_PATH" ]]; then
+    if ! update_link_is_managed || ! "${privileged[@]}" ln -sfnT "$INSTALL_PATH" "$UPDATE_PATH"; then
+        printf '[FOUT] Oude opdracht %s kon niet veilig worden bijgewerkt.\n' "$UPDATE_PATH" >&2
         exit 1
     fi
 elif ! "${privileged[@]}" ln -sT "$INSTALL_PATH" "$UPDATE_PATH"; then

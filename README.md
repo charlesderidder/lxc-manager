@@ -24,8 +24,9 @@ Het installatie­script:
 4. Maakt `/usr/local/bin/update` als snelkoppeling naar het script.
 5. Start het script niet automatisch, zodat het installatie­commando veilig wordt afgesloten.
 
-Bestaat `/usr/local/bin/update` al en verwijst het niet naar LXC Manager, dan
-stopt de installatie zonder dit bestand te overschrijven.
+Een herkenbare oude LXC Manager-kopie op `/usr/local/bin/update` wordt vervangen
+door een snelkoppeling. Is het een ander bestand, dan stopt de installatie zonder
+het te overschrijven.
 
 Het script kan ook worden uitgevoerd vanaf een lokale kopie:
 
@@ -53,4 +54,12 @@ de CronMaster-dienst herstart.
 
 ## Bijwerken
 
-Open het hoofdmenu en kies **U) Script bijwerken**. Het script downloadt dan de nieuwste versie en installeert deze op `/usr/local/bin/lxc-manager`.
+Open het hoofdmenu en kies **U) Script bijwerken**. Het script downloadt dan de
+nieuwste gepubliceerde versie van de `master`-branch en installeert deze op
+`/usr/local/bin/lxc-manager`. De wijzigingen moeten dus eerst naar die branch
+zijn gepusht. Bij het starten van de geïnstalleerde versie wordt een herkenbare
+oude `update`-opdracht omgezet naar een snelkoppeling.
+
+Wordt nog steeds een andere opdracht gestart, controleer dan `type -a update`.
+Een shellalias of een eerder gecachte locatie kan de snelkoppeling voorrang
+ontnemen; gebruik zo nodig `hash -r` of pas de alias aan.

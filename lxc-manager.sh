@@ -13,6 +13,7 @@ set -uo pipefail
 readonly VERSION="4.0"
 
 readonly INSTALL_PATH="/usr/local/bin/lxc-manager"
+readonly UPDATE_PATH="/usr/local/bin/update"
 
 readonly SCRIPT_URL="https://raw.githubusercontent.com/charlesderidder/lxc-manager/master/lxc-manager.sh"
 
@@ -754,6 +755,60 @@ update_single_ct() {
 }
 
 # ==============================================================================
+# FULL SYSTEM UPDATE
+# ==============================================================================
+
+update_full_system() {
+
+    local ct failed=0
+
+    title "Volledige systeemupdate (host + draaiende containers)"
+
+    section "Proxmox host"
+
+    if ! apt-get update ||
+       ! DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y; then
+        error_msg "Host update mislukt; containers worden niet bijgewerkt."
+        log "FULL UPDATE HOST FAIL"
+        return 1
+    fi
+
+    ok "Host bijgewerkt."
+    log "FULL UPDATE HOST SUCCESS"
+
+    while read -r ct; do
+
+        [[ -z "$ct" ]] && continue
+
+        section "Container $ct"
+
+        if "$PCT_BIN" exec "$ct" -- bash -c \
+            'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y' </dev/null; then
+            ok "CT $ct bijgewerkt."
+            log "FULL UPDATE SUCCESS CT $ct"
+        else
+            warn "Update van CT $ct mislukt."
+            log "FULL UPDATE FAIL CT $ct"
+            failed=1
+        fi
+
+    done < <("$PCT_BIN" list 2>/dev/null | awk '$2=="running" {print $1}')
+
+    echo
+
+    if (( failed )); then
+        warn "Volledige systeemupdate voltooid met fouten."
+        return 1
+    fi
+
+    ok "Volledige systeemupdate voltooid."
+
+    if [[ -f /var/run/reboot-required ]]; then
+        warn "Herstart van de host vereist."
+    fi
+}
+
+# ==============================================================================
 # CONTAINER CLEANUP
 # ==============================================================================
 
@@ -1251,6 +1306,38 @@ PY
 # SELF UPDATE
 # ==============================================================================
 
+update_link_is_managed() {
+
+    [[ -f "$UPDATE_PATH" ]] &&
+        grep -Fxq '# Charles de Ridder - Proxmox LXC Manager' "$UPDATE_PATH" &&
+        grep -Eq '^readonly INSTALL_PATH="/usr/local/bin/(charlesderidder|lxc-manager)"$' "$UPDATE_PATH"
+}
+
+ensure_update_link() {
+
+    if [[ -L "$UPDATE_PATH" ]] &&
+       [[ "$(readlink "$UPDATE_PATH")" == "$INSTALL_PATH" ]]; then
+        return 0
+    fi
+
+    if [[ -e "$UPDATE_PATH" || -L "$UPDATE_PATH" ]]; then
+        if ! update_link_is_managed; then
+            warn "$UPDATE_PATH bestaat al en is geen herkenbare LXC Manager-installatie; niet gewijzigd."
+            return 1
+        fi
+
+        if ! ln -sfnT "$INSTALL_PATH" "$UPDATE_PATH"; then
+            error_msg "Oude update-opdracht kon niet worden vervangen door een snelkoppeling."
+            return 1
+        fi
+    elif ! ln -sT "$INSTALL_PATH" "$UPDATE_PATH"; then
+        error_msg "Snelkoppeling $UPDATE_PATH kon niet worden aangemaakt."
+        return 1
+    fi
+
+    ok "Update-opdracht verwijst nu naar $INSTALL_PATH."
+}
+
 self_update() {
 
     local temp_file first_line
@@ -1291,8 +1378,7 @@ self_update() {
         return 1
     fi
 
-    if ! chmod +x "$temp_file" ||
-       ! cp "$temp_file" "$INSTALL_PATH"; then
+    if ! install -m 0755 "$temp_file" "$INSTALL_PATH"; then
         rm -f "$temp_file"
         error_msg "Script kon niet worden geïnstalleerd."
         return 1
@@ -2550,8 +2636,11 @@ menu_maintenance() {
         echo " 10) Subscription melding verwijderen"
         echo " 11) Subscription melding herstellen"
         echo
+        echo " ── Volledige update ─────────────────────────────────────"
+        echo " 12) Host + alle draaiende containers updaten"
+        echo
         echo " ── Backup & Diagnose ────────────────────────────────────"
-        echo " 12) Backup overzicht & diagnose"
+        echo " 13) Backup overzicht & diagnose"
         echo
         echo "  0) Terug"
         echo
@@ -2628,6 +2717,11 @@ menu_maintenance() {
                 ;;
 
             12)
+                update_full_system
+                pause
+                ;;
+
+            13)
                 menu_backups
                 ;;
 
@@ -2837,6 +2931,15 @@ fi
 mkdir -p "$(dirname "$LOG_FILE")" 2>/dev/null || true
 
 touch "$LOG_FILE" 2>/dev/null || true
+
+if [[ "$0" -ef "$INSTALL_PATH" ]]; then
+    if ! ensure_update_link; then
+        warn "Controleer welk commando wordt gestart met: type -a update"
+        if [[ -t 0 ]]; then
+            pause
+        fi
+    fi
+fi
 
 if [[ ! -t 0 ]]; then
     echo "Ongeldige uitvoering: LXC Manager vereist een interactieve terminal."
